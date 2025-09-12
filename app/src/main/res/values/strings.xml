@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Smart Home Controller</string>
+    <string name="smart_light">Smart Light</string>
+    <string name="smart_fan">Smart Fan</string>
+    <string name="device_on">ON</string>
+    <string name="device_off">OFF</string>
+    <string name="connecting">Connecting to broker…</string>
+    <string name="connected">Connected to broker</string>
+    <string name="disconnected">Connection lost</string>
+    <string name="connection_failed">Connection failed</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="no_internet">No internet connection</string>
+    <string name="refresh_connection">Refresh Connection</string>
+    <string name="light_icon">Light Icon</string>
+    <string name="fan_icon">Fan Icon</string>
+</resources>

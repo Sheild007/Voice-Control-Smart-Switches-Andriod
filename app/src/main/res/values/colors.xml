@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    
+    <!-- Primary Theme Colors -->
+    <color name="primary_color">#2196F3</color>
+    <color name="primary_dark">#1976D2</color>
+    <color name="primary_light">#BBDEFB</color>
+    <color name="accent_color">#FF5722</color>
+    
+    <!-- Background Colors -->
+    <color name="background_color">#F5F5F5</color>
+    <color name="footer_background">#FFFFFF</color>
+    <color name="card_background">#FFFFFF</color>
+    
+    <!-- Status Colors -->
+    <color name="status_on">#4CAF50</color>
+    <color name="status_off">#F44336</color>
+    <color name="status_connecting">#FF9800</color>
+    
+    <!-- Text Colors -->
+    <color name="device_name_color">#212121</color>
+    <color name="header_subtitle">#E3F2FD</color>
+    <color name="footer_text">#616161</color>
+    
+    <!-- Connection Indicator Colors -->
+    <color name="connected">#4CAF50</color>
+    <color name="disconnected">#F44336</color>
+    <color name="reconnecting">#FF9800</color>
+</resources>
