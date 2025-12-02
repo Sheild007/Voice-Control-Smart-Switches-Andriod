@@ -1,11 +1,14 @@
 package com.example.smartswicthes;
 
+import android.Manifest;
 import android.animation.ObjectAnimator;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,7 +18,10 @@ import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.google.android.material.button.MaterialButton;
 
+import androidx.annotation.RequiresApi;
+import androidx.annotation.RequiresPermission;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
@@ -71,6 +77,17 @@ public class MainActivity extends AppCompatActivity {
     private ProgressBar loadingProgress;
     private ImageView lightIcon;
     private ImageView fanIcon;
+    private MaterialButton startVoiceButton;
+    private TextView voiceStatus;
+    
+    // Voice Control Components
+    private LiveAPIClient liveAPIClient;
+    private AudioRecorder audioRecorder;
+    private AudioPlayer audioPlayer;
+    private boolean isVoiceActive = false;
+    
+    // Permission request code
+    private static final int PERMISSION_REQUEST_RECORD_AUDIO = 100;
 
     // Device States
     private boolean lightState = false;
@@ -94,6 +111,7 @@ public class MainActivity extends AppCompatActivity {
             initializeViews();
             setupClickListeners();
             initializeMqttClient();
+            initializeVoiceControl();
 
             // Don't automatically connect MQTT to avoid background service restrictions
             // User can connect manually using the refresh button
@@ -110,7 +128,7 @@ public class MainActivity extends AppCompatActivity {
     /**
      * Initialize all UI components and set up references
      */
-    private void initializeViews() {
+    private void initializeViews() throws Exception {
         try {
             lightSwitch = findViewById(R.id.lightSwitch);
             fanSwitch = findViewById(R.id.fanSwitch);
@@ -122,6 +140,8 @@ public class MainActivity extends AppCompatActivity {
             loadingProgress = findViewById(R.id.loadingProgress);
             lightIcon = findViewById(R.id.lightIcon);
             fanIcon = findViewById(R.id.fanIcon);
+            startVoiceButton = findViewById(R.id.startVoiceButton);
+            voiceStatus = findViewById(R.id.voiceStatus);
 
             // Check for null views
             if (lightSwitch == null || fanSwitch == null || lightStatus == null ||
@@ -203,6 +223,17 @@ public class MainActivity extends AppCompatActivity {
                 });
             } else {
                 Log.e(TAG, "Refresh button is null!");
+            }
+            
+            // Start Voice button listener
+            if (startVoiceButton != null) {
+                startVoiceButton.setOnClickListener(v -> {
+                    if (!isVoiceActive) {
+                        startVoiceControl();
+                    } else {
+                        stopVoiceControl();
+                    }
+                });
             }
 
             Log.d(TAG, "Click listeners set up successfully");
@@ -362,7 +393,7 @@ public class MainActivity extends AppCompatActivity {
             Log.d(TAG, "Published: " + message + " to " + topic);
 
             // Provide immediate feedback
-            String deviceName = topic.equals(LIGHT_TOPIC) ? "Light" : "Fan";
+            String deviceName = topic.equals(LIGHT_TOPIC) ? "home/light" : "Fan";
             String action = message.equals(COMMAND_ON) ? "turned on" : "turned off";
             showToast(deviceName + " " + action);
 
@@ -545,10 +576,14 @@ public class MainActivity extends AppCompatActivity {
     /**
      * Animate refresh button rotation
      */
+    @RequiresApi(api = Build.VERSION_CODES.HONEYCOMB)
     private void animateRefreshButton() {
         try {
             if (refreshButton != null) {
-                ObjectAnimator rotation = ObjectAnimator.ofFloat(refreshButton, "rotation", 0f, 360f);
+                ObjectAnimator rotation = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.HONEYCOMB) {
+                    rotation = ObjectAnimator.ofFloat(refreshButton, "rotation", 0f, 360f);
+                }
                 rotation.setDuration(500);
                 rotation.start();
             }
@@ -560,6 +595,7 @@ public class MainActivity extends AppCompatActivity {
     /**
      * Check if network is available
      */
+    @RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
     private boolean isNetworkAvailable() {
         try {
             ConnectivityManager connectivityManager = (ConnectivityManager) getSystemService(
@@ -678,6 +714,191 @@ public class MainActivity extends AppCompatActivity {
                 Log.d(TAG, "Disconnected from MQTT broker");
             } catch (MqttException e) {
                 Log.e(TAG, "Error disconnecting", e);
+            }
+        }
+        
+        // Clean up voice control
+        stopVoiceControl();
+        if (audioPlayer != null) {
+            audioPlayer.release();
+        }
+    }
+    
+    /**
+     * Initialize voice control components
+     */
+    private void initializeVoiceControl() {
+        // Initialize Live API client
+        liveAPIClient = new LiveAPIClient(new LiveAPIClient.LiveAPIListener() {
+            @Override
+            public void onConnected() {
+                mainHandler.post(() -> {
+                    voiceStatus.setText("Connected to Marvin - Say: 'Hey Marvin, turn on the light'");
+                    startVoiceButton.setText("Stop Voice");
+                    isVoiceActive = true;
+                });
+            }
+            
+            @Override
+            public void onDisconnected() {
+                mainHandler.post(() -> {
+                    voiceStatus.setText("Disconnected from Marvin");
+                    startVoiceButton.setText("Start Voice");
+                    isVoiceActive = false;
+                });
+            }
+            
+            @Override
+            public void onError(String error) {
+                mainHandler.post(() -> {
+                    voiceStatus.setText("Error: " + error);
+                    showSnackbar("Voice control error: " + error);
+                });
+            }
+            
+            @Override
+            public void onAudioReceived(byte[] audioData) {
+                // Play Marvin's audio response
+                if (audioPlayer != null) {
+                    audioPlayer.play(audioData);
+                }
+            }
+            
+            @Override
+            public void onToolCall(String action) {
+                // Command detected! Toggle UI and send MQTT
+                Log.d(TAG, "🎯 onToolCall called with action: " + action);
+                mainHandler.post(() -> {
+                    Log.d(TAG, "✅✅✅ Voice command detected in MainActivity: " + action);
+                    
+                    // Pause audio sending to prevent re-processing
+                    if (audioRecorder != null) {
+                        audioRecorder.pauseSending();
+                    }
+                    
+                    boolean turnOn = action.equals("on");
+                    Log.d(TAG, "Turn on: " + turnOn);
+                    
+                    // 1. Update UI light
+                    Log.d(TAG, "Updating UI light status...");
+                    updateDeviceStatus(LIGHT_TOPIC, turnOn);
+                    
+                    // 2. Send MQTT command
+                    String command = turnOn ? COMMAND_ON : COMMAND_OFF;
+                    Log.d(TAG, "Publishing MQTT message: " + command + " to " + LIGHT_TOPIC);
+                    publishMessage(LIGHT_TOPIC, command);
+                    
+                    // Show feedback
+                    String message = "Marvin: Light turned " + (turnOn ? "ON" : "OFF");
+                    voiceStatus.setText(message);
+                    showToast(message);
+                    Log.d(TAG, "✅ All actions completed for command: " + action);
+                    
+                    // Resume audio sending after 3 seconds to allow for next command
+                    mainHandler.postDelayed(() -> {
+                        if (audioRecorder != null) {
+                            audioRecorder.resumeSending();
+                            voiceStatus.setText("Listening... Say: 'Hey Marvin, turn on/off the light'");
+                        }
+                    }, 3000);
+                });
+            }
+            
+            @Override
+            public void onTextReceived(String text) {
+                mainHandler.post(() -> {
+                    Log.d(TAG, "Marvin says: " + text);
+                    // Optionally show text in UI
+                });
+            }
+        });
+        
+        // Initialize audio player
+        audioPlayer = new AudioPlayer();
+        
+        // Initialize audio recorder (will start when voice control starts)
+        audioRecorder = new AudioRecorder(new AudioRecorder.AudioDataCallback() {
+            @Override
+            public void onAudioData(String base64Audio) {
+                // Send audio chunk to Live API
+                Log.d(TAG, "Audio data callback received, base64 length: " + base64Audio.length());
+                if (liveAPIClient != null && liveAPIClient.isConnected()) {
+                    Log.d(TAG, "Sending audio chunk to Live API...");
+                    liveAPIClient.sendAudioChunk(base64Audio);
+                } else {
+                    Log.w(TAG, "Cannot send audio: liveAPIClient=" + (liveAPIClient != null) + ", connected=" + (liveAPIClient != null && liveAPIClient.isConnected()));
+                }
+            }
+        });
+    }
+    
+    /**
+     * Start voice control - connect to Live API and start recording
+     */
+    private void startVoiceControl() {
+        // Check for audio permission
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, PERMISSION_REQUEST_RECORD_AUDIO);
+                return;
+            }
+        }
+        
+        voiceStatus.setText("Connecting to Marvin...");
+        startVoiceButton.setEnabled(false);
+        
+        // Connect to Live API
+        if (liveAPIClient != null) {
+            liveAPIClient.connect();
+        }
+        
+        // Start audio recording after a short delay (to allow connection)
+        mainHandler.postDelayed(() -> {
+            if (audioRecorder != null && !audioRecorder.isRecording()) {
+                Log.d(TAG, "Starting audio recorder...");
+                audioRecorder.start();
+                startVoiceButton.setEnabled(true);
+                voiceStatus.setText("Recording... Say: 'Hey Marvin, turn on the light'");
+            } else {
+                Log.w(TAG, "Audio recorder is null or already recording");
+            }
+        }, 2000); // Increased delay to ensure connection is established
+    }
+    
+    /**
+     * Stop voice control
+     */
+    private void stopVoiceControl() {
+        if (audioRecorder != null) {
+            audioRecorder.stop();
+        }
+        
+        if (liveAPIClient != null) {
+            liveAPIClient.disconnect();
+        }
+        
+        isVoiceActive = false;
+        if (startVoiceButton != null) {
+            startVoiceButton.setText("Start Voice");
+            startVoiceButton.setEnabled(true);
+        }
+        if (voiceStatus != null) {
+            voiceStatus.setText("Tap Start Voice to talk to Marvin");
+        }
+    }
+    
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        
+        if (requestCode == PERMISSION_REQUEST_RECORD_AUDIO) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                // Permission granted, start voice control
+                startVoiceControl();
+            } else {
+                // Permission denied
+                showSnackbar("Microphone permission is required for voice control");
+                voiceStatus.setText("Microphone permission denied");
             }
         }
     }

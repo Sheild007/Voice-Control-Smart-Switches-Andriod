@@ -52,6 +52,15 @@ dependencies {
     implementation("androidx.cardview:cardview:1.0.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     
+    // Google Live API - WebSocket client
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    
+    // JSON parsing for Live API
+    implementation("com.google.code.gson:gson:2.10.1")
+    
+    // Protobuf support for decoding Google Live API messages
+    implementation("com.google.protobuf:protobuf-java:3.25.1")
+    
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)
     androidTestImplementation(libs.espresso.core)

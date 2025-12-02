@@ -202,6 +202,54 @@
                 android:visibility="gone"
                 android:indeterminateTint="@color/primary_color" />
 
+            <!-- Voice Control Section -->
+            <androidx.cardview.widget.CardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_margin="8dp"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="8dp"
+                app:cardBackgroundColor="@android:color/white">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="24dp"
+                    android:gravity="center">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🎤 Voice Control with Marvin"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/device_name_color"
+                        android:layout_marginBottom="16dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/startVoiceButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Start Voice"
+                        android:textSize="16sp"
+                        android:paddingHorizontal="32dp"
+                        android:paddingVertical="12dp"
+                        app:cornerRadius="8dp" />
+
+                    <TextView
+                        android:id="@+id/voiceStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Tap Start Voice to talk to Marvin"
+                        android:textSize="14sp"
+                        android:textColor="@color/footer_text"
+                        android:layout_marginTop="12dp" />
+
+                </LinearLayout>
+
+            </androidx.cardview.widget.CardView>
+
         </LinearLayout>
 
     </ScrollView>
