@@ -16,7 +16,17 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Google Live API WebSocket Client
- * Handles connection to Google's Live API for voice interactions with Marvin
+ * 
+ * Handles bidirectional WebSocket communication with Google's Gemini Live API
+ * for voice-controlled smart home interactions. Manages connection lifecycle,
+ * message encoding/decoding, and tool call processing.
+ * 
+ * Features:
+ * - WebSocket connection management
+ * - Protobuf message decoding
+ * - Tool call detection and response
+ * - Audio streaming support
+ * - Text response handling
  */
 public class LiveAPIClient {
     private static final String TAG = "LiveAPIClient";
@@ -31,15 +41,49 @@ public class LiveAPIClient {
     private boolean isConnected = false;
     private Gson gson = new Gson();
     
+    /**
+     * Listener interface for Live API events
+     */
     public interface LiveAPIListener {
+        /**
+         * Called when WebSocket connection is established
+         */
         void onConnected();
+        
+        /**
+         * Called when WebSocket connection is closed
+         */
         void onDisconnected();
+        
+        /**
+         * Called when an error occurs
+         * @param error Error message
+         */
         void onError(String error);
+        
+        /**
+         * Called when audio data is received from the API
+         * @param audioData PCM audio bytes
+         */
         void onAudioReceived(byte[] audioData);
-        void onToolCall(String action); // "on" or "off"
+        
+        /**
+         * Called when a tool call is detected (light control command)
+         * @param action "on" or "off"
+         */
+        void onToolCall(String action);
+        
+        /**
+         * Called when text response is received
+         * @param text Text content from Marvin
+         */
         void onTextReceived(String text);
     }
     
+    /**
+     * Creates a new LiveAPIClient instance
+     * @param listener Listener for API events
+     */
     public LiveAPIClient(LiveAPIListener listener) {
         this.listener = listener;
         this.client = new OkHttpClient.Builder()
@@ -47,6 +91,10 @@ public class LiveAPIClient {
                 .build();
     }
     
+    /**
+     * Establishes WebSocket connection to Google Live API
+     * Sends setup message after connection is established
+     */
     public void connect() {
         if (isConnected) {
             Log.d(TAG, "Already connected");
@@ -168,6 +216,10 @@ public class LiveAPIClient {
         }
     }
     
+    /**
+     * Sends initial setup message to configure the Live API session
+     * Configures model, voice, system instructions, and tool declarations
+     */
     private void sendSetupMessage() {
         try {
             JsonObject setup = new JsonObject();
@@ -199,12 +251,12 @@ public class LiveAPIClient {
             JsonObject textPart = new JsonObject();
             textPart.addProperty("text", 
                 "You are Marvin, a voice-controlled smart switch assistant. Your name is always Marvin.\n\n" +
-                "You ONLY respond to these two voice commands:\n" +
+                "You respond to these voice commands:\n" +
                 "1. \"hey marvin turn on the light\" - when you hear this, you must call the control_light function with action=\"on\"\n" +
                 "2. \"hey marvin turn off the light\" - when you hear this, you must call the control_light function with action=\"off\"\n\n" +
-                "When you detect either command, immediately call the control_light function with the appropriate action. " +
+                "When you detect a light command, immediately call the control_light function with the appropriate action. " +
                 "Then respond briefly as Marvin confirming the action (e.g., \"Light on\" or \"Light off\").\n\n" +
-                "IMPORTANT: If you hear silence or background noise, do NOT respond. Only respond when you clearly hear one of the two commands above. " +
+                "IMPORTANT: If you hear silence or background noise, do NOT respond. Only respond when you clearly hear one of the commands above. " +
                 "Do not repeat responses. After responding to a command, wait for the next clear command.");
             parts.add(textPart);
             systemInstruction.add("parts", parts);
@@ -252,6 +304,10 @@ public class LiveAPIClient {
         }
     }
     
+    /**
+     * Handles incoming text messages from the WebSocket
+     * @param text JSON message string
+     */
     private void handleMessage(String text) {
         try {
             Log.d(TAG, "=== Received message ===");
@@ -281,6 +337,11 @@ public class LiveAPIClient {
         }
     }
     
+    /**
+     * Sends tool response back to the API after executing a command
+     * @param toolCallId ID of the tool call to respond to
+     * @param action Action that was executed ("on" or "off")
+     */
     private void sendToolResponse(String toolCallId, String action) {
         try {
             JsonObject response = new JsonObject();
@@ -307,6 +368,10 @@ public class LiveAPIClient {
         }
     }
     
+    /**
+     * Sends audio chunk to the Live API for processing
+     * @param base64Audio Base64-encoded PCM audio data
+     */
     public void sendAudioChunk(String base64Audio) {
         if (!isConnected || webSocket == null) {
             Log.w(TAG, "Cannot send audio: connected=" + isConnected + ", websocket=" + (webSocket != null));
@@ -332,6 +397,9 @@ public class LiveAPIClient {
         }
     }
     
+    /**
+     * Closes the WebSocket connection
+     */
     public void disconnect() {
         if (webSocket != null) {
             webSocket.close(1000, "Normal closure");
@@ -340,15 +408,21 @@ public class LiveAPIClient {
         isConnected = false;
     }
     
+    /**
+     * Checks if WebSocket is currently connected
+     * @return True if connected, false otherwise
+     */
     public boolean isConnected() {
         return isConnected;
     }
     
     /**
-     * Process tool call from decoded message
+     * Processes tool call message from the API
+     * Extracts function name and arguments, then notifies listener
+     * @param toolCall Tool call JSON object
      */
     private void processToolCall(JsonObject toolCall) {
-        Log.d(TAG, "✅ Tool call detected!");
+        Log.d(TAG, " Tool call detected!");
         Log.d(TAG, "Tool call object: " + toolCall.toString());
         
         if (toolCall.has("functionCalls")) {
@@ -363,7 +437,7 @@ public class LiveAPIClient {
                 if (functionName.equals("control_light")) {
                     JsonObject args = fc.getAsJsonObject("args");
                     String action = args.get("action").getAsString();
-                    Log.d(TAG, "✅✅✅ CONTROL_LIGHT Tool call received: action=" + action);
+                    Log.d(TAG, "CONTROL_LIGHT Tool call received: action=" + action);
                     
                     // Send tool response
                     String toolCallId = fc.has("id") ? fc.get("id").getAsString() : "";
@@ -384,7 +458,8 @@ public class LiveAPIClient {
     }
     
     /**
-     * Process server content (audio/text) from decoded message
+     * Processes server content (audio/text responses) from the API
+     * @param serverContent Server content JSON object
      */
     private void processServerContent(JsonObject serverContent) {
         if (serverContent.has("modelTurn")) {
@@ -411,6 +486,8 @@ public class LiveAPIClient {
                     // Handle text
                     if (part.has("text")) {
                         String textContent = part.get("text").getAsString();
+                        Log.d(TAG, "Received text from Marvin: " + textContent);
+                        
                         if (listener != null) {
                             listener.onTextReceived(textContent);
                         }
@@ -421,7 +498,9 @@ public class LiveAPIClient {
     }
     
     /**
-     * Process raw decoded protobuf when we can't convert it to standard format
+     * Processes raw decoded protobuf when standard conversion fails
+     * Attempts to extract tool call information from decoded data
+     * @param decoded Decoded protobuf JSON object
      */
     private void processDecodedProtobuf(JsonObject decoded) {
         Log.d(TAG, "Processing raw decoded protobuf: " + decoded.toString());
@@ -433,12 +512,12 @@ public class LiveAPIClient {
             Log.d(TAG, "Found potential tool call in decoded data");
             // Look for "on" or "off" values
             if (decodedStr.contains("\"on\"") || decodedStr.contains("'on'")) {
-                Log.d(TAG, "✅✅✅ Found 'on' action in decoded data!");
+                Log.d(TAG, "Found 'on' action in decoded data!");
                 if (listener != null) {
                     listener.onToolCall("on");
                 }
             } else if (decodedStr.contains("\"off\"") || decodedStr.contains("'off'")) {
-                Log.d(TAG, "✅✅✅ Found 'off' action in decoded data!");
+                Log.d(TAG, "Found 'off' action in decoded data!");
                 if (listener != null) {
                     listener.onToolCall("off");
                 }
