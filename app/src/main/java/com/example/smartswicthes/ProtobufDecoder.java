@@ -11,15 +11,25 @@ import java.util.List;
 
 /**
  * Manual protobuf decoder for Google Live API messages
- * Since we don't have the .proto schema, we'll decode based on wire format
+ * 
+ * Decodes protobuf-encoded binary messages from the Live API into JSON format.
+ * Since the .proto schema is not available, decoding is based on protobuf wire format.
+ * 
+ * Features:
+ * - Protobuf wire format decoding
+ * - Varint reading
+ * - String and embedded message detection
+ * - Conversion to Live API message format
  */
 public class ProtobufDecoder {
     private static final String TAG = "ProtobufDecoder";
     private final Gson gson = new Gson();
     
     /**
-     * Decode protobuf binary message to JSON-like structure
-     * This is a simplified decoder that handles the expected Live API message structure
+     * Decodes protobuf binary message to JSON-like structure
+     * Handles varint, fixed64, length-delimited, and fixed32 wire types
+     * @param data Binary protobuf data
+     * @return Decoded JSON object with field mappings
      */
     public JsonObject decode(byte[] data) {
         try {
@@ -34,25 +44,23 @@ public class ProtobufDecoder {
                 int wireType = (int)(tag & 0x7);
                 
                 switch (wireType) {
-                    case 0: // Varint
+                    case 0:
                         long value = readVarint(buffer);
                         result.addProperty("field_" + fieldNumber, value);
                         break;
-                    case 1: // 64-bit
+                    case 1:
                         long fixed64 = buffer.getLong();
                         result.addProperty("field_" + fieldNumber, fixed64);
                         break;
-                    case 2: // Length-delimited (string, bytes, embedded message)
+                    case 2:
                         int length = (int) readVarint(buffer);
                         byte[] bytes = new byte[length];
                         buffer.get(bytes);
                         
-                        // Try to decode as string first
                         String str = tryDecodeString(bytes);
                         if (str != null) {
                             result.addProperty("field_" + fieldNumber, str);
                         } else {
-                            // Try to decode as embedded message
                             try {
                                 JsonObject embedded = decode(bytes);
                                 if (embedded.size() > 0) {
@@ -67,7 +75,7 @@ public class ProtobufDecoder {
                             }
                         }
                         break;
-                    case 5: // 32-bit
+                    case 5:
                         int fixed32 = buffer.getInt();
                         result.addProperty("field_" + fieldNumber, fixed32);
                         break;
@@ -84,6 +92,11 @@ public class ProtobufDecoder {
         }
     }
     
+    /**
+     * Reads a varint (variable-length integer) from the buffer
+     * @param buffer ByteBuffer to read from
+     * @return Decoded varint value
+     */
     private long readVarint(ByteBuffer buffer) {
         long result = 0;
         int shift = 0;
@@ -101,14 +114,17 @@ public class ProtobufDecoder {
         return result;
     }
     
+    /**
+     * Attempts to decode bytes as UTF-8 string
+     * @param bytes Byte array to decode
+     * @return Decoded string or null if not valid UTF-8
+     */
     private String tryDecodeString(byte[] bytes) {
         try {
-            // Try UTF-8
             String str = new String(bytes, "UTF-8");
-            // Check if it's valid printable ASCII/UTF-8
             for (char c : str.toCharArray()) {
                 if (c < 32 && c != '\n' && c != '\r' && c != '\t') {
-                    return null; // Not a valid string
+                    return null;
                 }
             }
             return str;
@@ -118,32 +134,26 @@ public class ProtobufDecoder {
     }
     
     /**
-     * Convert decoded protobuf fields to Live API message format
-     * This maps the protobuf fields to the expected JSON structure
+     * Converts decoded protobuf fields to Live API message format
+     * Maps protobuf fields to expected JSON structure (toolCall, serverContent, etc.)
+     * @param decoded Decoded protobuf JSON object
+     * @return Converted Live API message format
      */
     public JsonObject convertToLiveAPIMessage(JsonObject decoded) {
         JsonObject message = new JsonObject();
         
-        // The actual field numbers depend on the .proto schema
-        // We'll try to identify patterns based on structure
-        
-        // Look for setupComplete (usually a boolean field)
         if (decoded.has("field_1") && decoded.get("field_1").getAsLong() == 1) {
             message.addProperty("setupComplete", true);
             return message;
         }
         
-        // Look for toolCall (embedded message)
-        // Tool calls usually have functionCalls array
         for (String key : decoded.keySet()) {
             if (key.startsWith("field_") && decoded.get(key).isJsonObject()) {
                 JsonObject embedded = decoded.getAsJsonObject(key);
-                // Check if this looks like a toolCall
                 if (hasFunctionCalls(embedded)) {
                     message.add("toolCall", convertToolCall(embedded));
                     return message;
                 }
-                // Check if this looks like serverContent
                 if (hasModelTurn(embedded)) {
                     message.add("serverContent", convertServerContent(embedded));
                     return message;
@@ -151,10 +161,14 @@ public class ProtobufDecoder {
             }
         }
         
-        // If we can't identify the structure, return the raw decoded data
         return decoded;
     }
     
+    /**
+     * Checks if JSON object contains function call indicators
+     * @param obj JSON object to check
+     * @return True if function calls detected
+     */
     private boolean hasFunctionCalls(JsonObject obj) {
         for (String key : obj.keySet()) {
             if (key.contains("function") || key.contains("call")) {
@@ -169,6 +183,11 @@ public class ProtobufDecoder {
         return false;
     }
     
+    /**
+     * Checks if JSON object contains model turn indicators
+     * @param obj JSON object to check
+     * @return True if model turn detected
+     */
     private boolean hasModelTurn(JsonObject obj) {
         for (String key : obj.keySet()) {
             if (key.contains("model") || key.contains("turn") || key.contains("part")) {
@@ -183,11 +202,15 @@ public class ProtobufDecoder {
         return false;
     }
     
+    /**
+     * Converts decoded tool call structure to Live API format
+     * @param decoded Decoded protobuf JSON object
+     * @return Tool call in Live API format
+     */
     private JsonObject convertToolCall(JsonObject decoded) {
         JsonObject toolCall = new JsonObject();
         JsonArray functionCalls = new JsonArray();
         
-        // Try to find function call data in the decoded structure
         extractFunctionCalls(decoded, functionCalls);
         
         if (functionCalls.size() > 0) {
@@ -197,15 +220,17 @@ public class ProtobufDecoder {
         return toolCall;
     }
     
+    /**
+     * Recursively extracts function calls from decoded structure
+     * @param obj JSON object to search
+     * @param result Array to add function calls to
+     */
     private void extractFunctionCalls(JsonObject obj, JsonArray result) {
-        // Look for fields that might contain function call data
         for (String key : obj.keySet()) {
             if (obj.get(key).isJsonObject()) {
                 JsonObject embedded = obj.getAsJsonObject(key);
-                // Check if this looks like a function call
                 if (embedded.has("field_1") || embedded.has("field_2")) {
                     JsonObject fc = new JsonObject();
-                    // Try to extract name and args
                     extractFunctionCallData(embedded, fc);
                     if (fc.has("name")) {
                         result.add(fc);
@@ -217,13 +242,16 @@ public class ProtobufDecoder {
         }
     }
     
+    /**
+     * Extracts function call data (name, args, id) from decoded structure
+     * @param obj JSON object containing function call data
+     * @param result JSON object to populate with extracted data
+     */
     private void extractFunctionCallData(JsonObject obj, JsonObject result) {
-        // Function calls typically have: name (string), args (object), id (string)
         for (String key : obj.keySet()) {
             if (obj.get(key).isJsonPrimitive()) {
                 String str = obj.get(key).getAsString();
                 if (str != null && str.length() > 0 && str.length() < 100) {
-                    // Could be name or id
                     if (!result.has("name")) {
                         result.addProperty("name", str);
                     } else if (!result.has("id")) {
@@ -231,9 +259,7 @@ public class ProtobufDecoder {
                     }
                 }
             } else if (obj.get(key).isJsonObject()) {
-                // Could be args
                 JsonObject args = obj.getAsJsonObject(key);
-                // Try to extract action from args
                 for (String argKey : args.keySet()) {
                     if (args.get(argKey).isJsonPrimitive()) {
                         String value = args.get(argKey).getAsString();
@@ -247,12 +273,16 @@ public class ProtobufDecoder {
         }
     }
     
+    /**
+     * Converts decoded server content structure to Live API format
+     * @param decoded Decoded protobuf JSON object
+     * @return Server content in Live API format
+     */
     private JsonObject convertServerContent(JsonObject decoded) {
         JsonObject serverContent = new JsonObject();
         JsonObject modelTurn = new JsonObject();
         JsonArray parts = new JsonArray();
         
-        // Try to extract parts (audio/text) from decoded structure
         extractParts(decoded, parts);
         
         if (parts.size() > 0) {
@@ -263,11 +293,14 @@ public class ProtobufDecoder {
         return serverContent;
     }
     
+    /**
+     * Recursively extracts audio/text parts from decoded structure
+     * @param obj JSON object to search
+     * @param result Array to add parts to
+     */
     private void extractParts(JsonObject obj, JsonArray result) {
-        // Look for audio or text data
         for (String key : obj.keySet()) {
             if (key.contains("audio") || key.contains("pcm")) {
-                // Found audio data
                 JsonObject part = new JsonObject();
                 JsonObject inlineData = new JsonObject();
                 inlineData.addProperty("mimeType", "audio/pcm;rate=24000");
@@ -279,7 +312,6 @@ public class ProtobufDecoder {
                 part.add("inlineData", inlineData);
                 result.add(part);
             } else if (key.contains("text")) {
-                // Found text data
                 JsonObject part = new JsonObject();
                 if (obj.get(key).isJsonPrimitive()) {
                     part.addProperty("text", obj.get(key).getAsString());
@@ -291,4 +323,3 @@ public class ProtobufDecoder {
         }
     }
 }
-
