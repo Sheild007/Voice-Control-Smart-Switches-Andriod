@@ -32,10 +32,6 @@
             </intent-filter>
         </activity>
         
-        <!-- Diagnostic Activity for Testing (can be launched manually) -->
-        <activity
-            android:name=".DiagnosticActivity"
-            android:exported="true" />
     </application>
 
 </manifest>
